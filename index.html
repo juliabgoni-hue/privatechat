@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>PRIVATE CHAT</title>
+<style>
+:root{--bg:#0a0c0b;--panel:#0f1311;--line:#1c2520;--g:#4f9a68;--gd:#2c5a3d;--tx:#b7c2ba;--mu:#66736b}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.screen{flex:1;min-height:0;display:none;flex-direction:column}
+.screen.on{display:flex}
+#boot{align-items:center;justify-content:center;padding:24px;text-align:left}
+.box{width:100%;max-width:420px}
+.sys{color:var(--g);letter-spacing:.08em;margin:0 0 18px}
+#lines{min-height:96px;margin:0 0 22px;color:var(--mu);white-space:pre-wrap}
+#lines .ok{color:var(--g)}
+#err{color:#b0714f;margin:0 0 16px;min-height:1.5em}
+button{font:inherit;cursor:pointer}
+#connect{width:100%;padding:14px;background:transparent;color:var(--g);border:1px solid var(--gd);letter-spacing:.3em}
+#connect:hover,#connect:focus-visible{background:#102018;border-color:var(--g);outline:none}
+#connect:disabled{opacity:.5;cursor:default}
+.hint{margin:14px 0 0;color:var(--mu);font-size:12px}
+header{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.peer{color:var(--tx)}.lnk{color:var(--mu);font-size:11px}
+.st{display:flex;align-items:center;gap:8px;color:var(--g);font-size:12px;letter-spacing:.12em}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--g);animation:p 2.4s infinite}
+@keyframes p{50%{opacity:.3}}
+#log{flex:1;min-height:0;overflow-y:auto;padding:18px 16px;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:min(78%,560px);padding:9px 12px;border:1px solid var(--line);animation:in .35s ease-out;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.them{align-self:flex-start;background:var(--panel)}
+.msg.me{align-self:flex-end;border-color:var(--gd);color:#cfe3d5;background:#0d1a13}
+.msg time{display:block;margin-top:4px;font-size:10px;color:var(--mu)}
+.note{align-self:center;color:#b0714f;font-size:12px;text-align:center;max-width:90%}
+@keyframes in{from{opacity:0;transform:translateY(4px)}}
+#typing{display:none;padding:0 16px 8px;color:var(--mu);font-size:12px}
+#typing.on{display:block}
+#typing i{font-style:normal;animation:b 1.2s infinite}#typing i:nth-child(3){animation-delay:.2s}#typing i:nth-child(4){animation-delay:.4s}
+@keyframes b{50%{opacity:.2}}
+form{display:flex;gap:8px;padding:10px 16px;border-top:1px solid var(--line);background:var(--panel)}
+textarea{flex:1;resize:none;max-height:120px;background:var(--bg);color:var(--tx);border:1px solid var(--line);padding:10px;font:inherit;font-size:16px;outline:none}
+textarea:focus{border-color:var(--gd)}
+#send{padding:0 16px;background:transparent;color:var(--g);border:1px solid var(--gd);letter-spacing:.1em}
+#send:disabled{opacity:.4}
+footer{padding:8px 12px calc(8px + env(safe-area-inset-bottom));text-align:center;font-size:10px;color:#46514a;border-top:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main id="boot" class="screen on">
+  <div class="box">
+    <p class="sys" id="sysid">SYS//NODE-000</p>
+    <div id="lines" aria-live="polite"></div>
+    <p id="err" role="alert"></p>
+    <button id="connect">CONNECT</button>
+    <p class="hint">Conexión privada. Nada se guarda al cerrar la ventana.</p>
+  </div>
+</main>
+
+<section id="chat" class="screen">
+  <header>
+    <div><div class="peer" id="peer">—</div><div class="lnk" id="link"></div></div>
+    <div class="st"><span class="dot"></span>ONLINE</div>
+  </header>
+  <div id="log" aria-live="polite"></div>
+  <div id="typing"><span id="typingName"></span> escribiendo<i>.</i><i>.</i><i>.</i></div>
+  <form id="form" autocomplete="off">
+    <textarea id="input" rows="1" placeholder="escribe un mensaje" maxlength="1000"></textarea>
+    <button id="send" type="submit">ENVIAR</button>
+  </form>
+</section>
+
+<footer>Taller de Narrativa de Terror Contemporáneo</footer>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const hex = () => Math.random().toString(16).slice(2, 6).toUpperCase();
+const sid = hex() + "-" + hex();
+$("#sysid").textContent = "SYS//NODE-" + sid.slice(0, 4);
+$("#link").textContent = "LINK//" + sid;
+
+let history = [], busy = false, peerName = "";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hhmm = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const log = $("#log"), input = $("#input"), sendBtn = $("#send");
+
+function addMsg(who, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + who;
+  d.textContent = text;
+  const t = document.createElement("time");
+  t.textContent = hhmm();
+  d.appendChild(t);
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+function addNote(text) {
+  const d = document.createElement("div");
+  d.className = "note";
+  d.textContent = text;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+const setTyping = (on) => { $("#typing").classList.toggle("on", on); log.scrollTop = log.scrollHeight; };
+
+async function api(method, payload) {
+  const r = await fetch("/api/chat", {
+    method,
+    headers: { "content-type": "application/json" },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.message || "Error de conexión (" + r.status + ").");
+  return data;
+}
+
+$("#connect").addEventListener("click", async () => {
+  const btn = $("#connect"), lines = $("#lines"), err = $("#err");
+  btn.disabled = true; err.textContent = ""; lines.textContent = "";
+  const say = async (t, ok) => {
+    const s = document.createElement("div");
+    if (ok) s.className = "ok";
+    s.textContent = "> " + t;
+    lines.appendChild(s);
+    await sleep(450);
+  };
+  try {
+    await say("iniciando canal privado...");
+    const info = await api("GET");
+    await say("negociando clave de sesión...");
+    if (!info.configured) throw new Error("Falta configurar la clave de la IA. En Vercel: Settings > Environment Variables > añade ANTHROPIC_API_KEY y vuelve a desplegar.");
+    await say("interlocutor localizado", true);
+    peerName = info.peerId;
+    $("#peer").textContent = peerName;
+    $("#typingName").textContent = peerName;
+    $("#boot").classList.remove("on");
+    $("#chat").classList.add("on");
+    setTyping(true);
+    await sleep(1600);
+    setTyping(false);
+    addMsg("them", info.opening);
+    history.push({ role: "assistant", content: info.opening });
+    input.focus();
+  } catch (e) {
+    err.textContent = e.message;
+    btn.disabled = false;
+  }
+});
+
+async function send() {
+  const text = input.value.trim();
+  if (!text || busy) return;
+  busy = true; sendBtn.disabled = true;
+  input.value = ""; input.style.height = "auto";
+  addMsg("me", text);
+  history.push({ role: "user", content: text });
+  setTyping(true);
+  try {
+    const [data] = await Promise.all([api("POST", { messages: history }), sleep(900)]);
+    setTyping(false);
+    addMsg("them", data.reply);
+    history.push({ role: "assistant", content: data.reply });
+  } catch (e) {
+    setTyping(false);
+    history.pop();
+    input.value = text;
+    addNote("[ error ] " + e.message + " Pulsa ENVIAR para reintentar.");
+  }
+  busy = false; sendBtn.disabled = false; input.focus();
+}
+$("#form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+});
+input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; });
+</script>
+</body>
+</html>
